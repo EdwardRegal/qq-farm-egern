@@ -4,6 +4,9 @@
  */
 
 const STORAGE_KEY = 'qq_farm_last_code';
+const STORAGE_TIME_KEY = 'qq_farm_last_notify_at';
+// 同一 code 在 5 秒内不重复弹窗，避免单次连接重试刷屏，同时保证重新进入游戏能正常通知
+const DEDUP_WINDOW_MS = 5000;
 
 /**
  * 从请求 URL 中提取指定查询参数
@@ -27,24 +30,38 @@ export default async function (ctx) {
   }
 
   const uin = getQueryParam(url, 'uin');
+  const now = Date.now();
   const lastCode = ctx.storage.get(STORAGE_KEY);
+  const lastNotifyAt = Number(ctx.storage.get(STORAGE_TIME_KEY) || '0');
 
   // 打印日志，方便在 Egern 脚本日志中直接复制
   console.log(`[QQ农场] 捕获到 code: ${code}${uin ? ` | uin: ${uin}` : ''}`);
 
-  // 避免同一次会话因重试导致重复弹窗
-  if (code === lastCode) {
+  // 仅在短时间窗口内对相同 code 去重，避免因握手重试重复弹窗
+  if (code === lastCode && now - lastNotifyAt < DEDUP_WINDOW_MS) {
+    console.log('[QQ农场] 短时间内重复捕获相同 code，跳过本次通知');
     return;
   }
 
   ctx.storage.set(STORAGE_KEY, code);
+  ctx.storage.set(STORAGE_TIME_KEY, String(now));
 
-  ctx.notify({
+  // 仅在存在 uin 时传递 subtitle，避免传入 undefined 导致原生通知桥接异常
+  const notifyOptions = {
     title: 'QQ农场 Code 抓取成功',
-    subtitle: uin ? `账号: ${uin}` : undefined,
     body: `code: ${code}\n（可在 Egern 日志中复制完整内容）`,
     sound: true,
-  });
+  };
+  if (uin) {
+    notifyOptions.subtitle = `账号: ${uin}`;
+  }
+
+  try {
+    await ctx.notify(notifyOptions);
+    console.log('[QQ农场] 系统通知已发送');
+  } catch (err) {
+    console.log(`[QQ农场] 系统通知发送失败: ${err?.message || err}`);
+  }
 
   // 如配置了自定义 Webhook，则将抓取结果异步推送出去
   const webhookUrl = (ctx.env?.WEBHOOK_URL || '').trim();
