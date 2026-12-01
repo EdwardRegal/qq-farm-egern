@@ -46,20 +46,15 @@ export default async function (ctx) {
   ctx.storage.set(STORAGE_KEY, code);
   ctx.storage.set(STORAGE_TIME_KEY, String(now));
 
-  // 仅在存在 uin 时传递 subtitle，避免传入 undefined 导致原生通知桥接异常
   // Egern 通知支持通过 action.type = 'clipboard' 在点击通知时直接复制 code 到剪贴板
   const notifyOptions = {
-    title: '已抓到 QQ 农场 Code',
-    body: `${code}\n点击通知即可直接复制 code`,
+    title: '已抓取到农场 code',
     sound: true,
     action: {
       type: 'clipboard',
       text: code,
     },
   };
-  if (uin) {
-    notifyOptions.subtitle = `账号: ${uin}`;
-  }
 
   try {
     await ctx.notify(notifyOptions);
